@@ -15,15 +15,20 @@ db?.exec(
 )
 export async function populate() {
   if (pg) {
-    if (!(await pg.complaint.count()))
+    if (!(await pg.complaint.findUnique({ where: { id: 'CL-M101' } })))
       await pg.complaint.createMany({
         data: seed().map((data) => ({ id: data.id, data })),
         skipDuplicates: true,
       })
-  } else if (!db!.prepare('SELECT id FROM complaints LIMIT 1').get()) {
+  } else if (
+    !db!.prepare("SELECT id FROM complaints WHERE id='CL-M101'").get()
+  ) {
     db!.exec('BEGIN')
     try {
-      for (const row of seed()) await insert(row)
+      const put = db!.prepare(
+        'INSERT OR IGNORE INTO complaints(id,data) VALUES(?,?)',
+      )
+      for (const row of seed()) put.run(row.id, JSON.stringify(row))
       db!.exec('COMMIT')
     } catch (e) {
       db!.exec('ROLLBACK')

@@ -1,3 +1,4 @@
+import { corridor, sh } from './town'
 import { Incident, centers, distance } from './model'
 export type Point = [number, number]
 export const point = (r: Incident): Point => [r.lng, r.lat]
@@ -6,6 +7,13 @@ export const move = (p: Point, x: number, y: number): Point => [
   p[1] + y,
 ]
 export const segments = (r: Incident): Point[] => {
+  if (r.area === 'Moodbidri') {
+    for (const line of [corridor, sh]) {
+      const i = line.findIndex(([lng, lat]) => r.lng === lng && r.lat === lat)
+      if (i > 0 && i < line.length - 1)
+        return line.slice(Math.max(i - 1, 0), i + 2)
+    }
+  }
   const heading = ((r.id.charCodeAt(r.id.length - 1) % 6) * Math.PI) / 6
   const along = (angle: number, length: number) =>
     move(point(r), length * Math.cos(angle), length * Math.sin(angle))

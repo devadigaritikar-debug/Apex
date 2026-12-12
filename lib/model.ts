@@ -1,3 +1,4 @@
+import { stops, town } from './town'
 export const categories = [
   'Pothole',
   'Crack',
@@ -20,15 +21,31 @@ export const stages = [
   'Rejected',
 ]
 export const colors = ['#ff596a', '#ffad42', '#34dfaa', '#93a4bf']
-export const areas = ['Mysuru', 'Bengaluru', 'Mandya', 'Nanjangud', 'Tumakuru']
+export const areas = [
+  'Mysuru',
+  'Bengaluru',
+  'Mandya',
+  'Nanjangud',
+  'Tumakuru',
+  'Moodbidri',
+]
 export const centers: [number, number][] = [
   [76.652, 12.308],
   [77.593, 12.974],
   [76.895, 12.525],
   [76.68, 12.12],
   [77.1, 13.34],
+  town,
 ]
-export const roads = ['NH-275', 'NH-48', 'NH-766', 'Municipal', 'SH']
+export const roads = [
+  'NH-275',
+  'NH-48',
+  'NH-766',
+  'Municipal',
+  'SH',
+  'NH-169',
+  'Unspecified',
+]
 export const departments = [
   'City Corporation',
   'Highways Division',
@@ -89,7 +106,7 @@ export function distance(
 export function seed(): Incident[] {
   let n = 42
   const rand = () => (n = (n * 16807) % 2147483647) / 2147483647
-  return Array.from({ length: 360 }, (_, i) => {
+  const base: Incident[] = Array.from({ length: 360 }, (_, i) => {
     const city = i < 156 ? 0 : i < 240 ? 1 : (i % 3) + 2,
       area = areas[city],
       center = centers[city],
@@ -149,13 +166,42 @@ export function seed(): Incident[] {
       media: [],
       contractor: step >= 2 ? ['Cauvery Works', 'Metro Roads'][i % 2] : '',
       due: new Date(time + 30 * 86400000).toISOString().slice(0, 10),
-      events: stages
-        .slice(0, step + 1)
-        .map((note, j) => ({
-          note,
-          by: j === 5 ? 'verifier' : j ? 'officer' : 'citizen',
-          time: time + j * 36000000,
-        })),
+      events: stages.slice(0, step + 1).map((note, j) => ({
+        note,
+        by: j === 5 ? 'verifier' : j ? 'officer' : 'citizen',
+        time: time + j * 36000000,
+      })),
     }
   })
+  const local = stops.map(([lng, lat], i): Incident => {
+    const source = base.find((b) => b.category === categories[(i + 5) % 8])!
+    const step = [2, 1, 0, 3, 5, 1, 0, 4, 3][i],
+      time = Date.now() - (i + 1) * 86400000
+    return {
+      ...source,
+      id: 'CL-M' + (101 + i),
+      area: 'Moodbidri',
+      place:
+        i < 3
+          ? 'Bus stand approach'
+          : i < 7
+            ? 'Solapur–Mangaluru Road'
+            : 'SH 70 junction',
+      road: i < 7 ? 'NH-169' : 'SH',
+      lng,
+      lat,
+      time,
+      status: stages[step],
+      priority: [2, 5].includes(i) ? 'Urgent' : 'Routine',
+      department: i < 7 ? departments[1] : departments[2],
+      due: new Date(time + 14 * 86400000).toISOString().slice(0, 10),
+      contractor: step >= 2 ? 'Coastal Works' : '',
+      events: stages.slice(0, step + 1).map((note, j) => ({
+        time: time + j * 3600000,
+        by: j === 5 ? 'verifier' : j ? 'officer' : 'citizen',
+        note,
+      })),
+    }
+  })
+  return [...local, ...base]
 }

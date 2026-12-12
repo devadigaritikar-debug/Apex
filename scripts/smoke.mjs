@@ -52,7 +52,9 @@ try {
     b = await client(),
     c = await client()
   assert.deepEqual(await a(null, 'health/ai'), { configured: false })
-  assert.equal((await a()).rows.length, 360)
+  const rows = (await a()).rows
+  assert.equal(rows.length, 369)
+  assert.equal(rows.filter((r) => r.area === 'Moodbidri').length, 9)
   await b()
   await c()
   const draft = {
@@ -60,16 +62,19 @@ try {
     original: 'demo',
     description: 'Call 9876543210',
     category: 'Crack',
-    road: 'NH-48',
+    road: 'Unspecified',
     place: 'Junction',
-    area: 'Bengaluru',
+    area: 'Moodbidri',
     ai: '',
-    lat: 12.97,
-    lng: 77.59,
+    lat: 13.06814,
+    lng: 74.99569,
   }
   await a(draft, 'civic', 400)
   const { id } = await a({ ...draft, consent: true })
   const record = async (who) => (await who()).rows.find((x) => x.id === id)
+  assert.equal((await record(b)).area, 'Moodbidri')
+  assert.equal((await record(b)).lat, draft.lat)
+  assert.equal((await record(b)).lng, draft.lng)
   assert.equal((await record(b)).original, '')
   assert.equal((await record(b)).description, 'Call [private]')
   const review = (status) => ({

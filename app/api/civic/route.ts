@@ -43,6 +43,8 @@ const field = z.string().trim().max(180)
 const draft = z.object({
   category: z.enum(categories),
   road: z.enum([
+    'Unspecified',
+    'NH-169',
     'NH-275',
     'NH-48',
     'NH-766',

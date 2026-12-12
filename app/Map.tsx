@@ -12,7 +12,8 @@ import {
 import { HeatmapLayer, HexagonLayer } from '@deck.gl/aggregation-layers'
 import { TripsLayer } from '@deck.gl/geo-layers'
 import { useEffect, useRef, useState } from 'react'
-import { Incident, color, centers, colors, distance } from '../lib/model'
+import { blocks, flow } from '../lib/town'
+import { Incident, color, distance } from '../lib/model'
 import { segments, point, facilities, sensors, Point } from '../lib/geo'
 import {
   Plus,
@@ -35,7 +36,7 @@ function style(light: boolean): StyleSpecification {
     {
       id: 'base',
       type: 'background',
-      paint: { 'background-color': light ? '#e6e9ee' : '#13263a' },
+      paint: { 'background-color': light ? '#e8f0ec' : '#13263a' },
     },
   ]
   for (const [source, c] of [
@@ -66,7 +67,7 @@ function style(light: boolean): StyleSpecification {
       filter: ['in', 'class', ...list],
       paint: {
         'line-color': light
-          ? ['#fff', '#fcfcff', '#a9becb'][i]
+          ? ['#fff', '#fcfcff', '#ffd18a'][i]
           : ['#31485f', '#4c6980', '#7595a7'][i],
         'line-width': [
           'interpolate',
@@ -89,13 +90,45 @@ function style(light: boolean): StyleSpecification {
     type: 'fill-extrusion',
     minzoom: 13,
     paint: {
-      'fill-extrusion-color': light ? '#d3dae4' : '#304660',
+      'fill-extrusion-color': light ? '#e8e6dd' : '#304660',
       'fill-extrusion-height': [
         '*',
         2.5,
         ['max', 5, ['to-number', ['get', 'render_height'], 6]],
       ],
       'fill-extrusion-opacity': 0.91,
+    },
+  })
+  layers.push({
+    id: 'town-model',
+    type: 'fill-extrusion',
+    source: 'demo-blocks',
+    minzoom: 14,
+    paint: {
+      'fill-extrusion-color': light
+        ? [
+            'match',
+            ['get', 'height'],
+            3,
+            '#78664d',
+            7,
+            '#419d74',
+            9,
+            '#82c76b',
+            6,
+            '#bee1df',
+            10,
+            '#eff9ff',
+            14,
+            '#ffdfbf',
+            18,
+            '#d6e4f0',
+            '#fffdf6',
+          ]
+        : '#486882',
+      'fill-extrusion-height': ['get', 'height'],
+      'fill-extrusion-base': ['get', 'base'],
+      'fill-extrusion-vertical-gradient': true,
     },
   })
   for (const source of ['transportation_name', 'place']) {
@@ -122,7 +155,14 @@ function style(light: boolean): StyleSpecification {
   return {
     version: 8,
     glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
+    light: {
+      anchor: 'map',
+      color: light ? '#fff7e9' : '#b5c9ff',
+      intensity: 0.54,
+      position: [1.2, 210, 38],
+    },
     sources: {
+      'demo-blocks': { type: 'geojson', data: blocks() },
       osm: {
         type: 'vector',
         url: 'https://tiles.openfreemap.org/planet',
@@ -144,6 +184,9 @@ type Props = {
   pin: (p: Point) => void
   marker?: Point
   water: number
+  selected?: string
+  updated: number
+  picking: boolean
 }
 export default function MapView(p: Props) {
   const root = useRef<HTMLDivElement>(null),
@@ -151,7 +194,7 @@ export default function MapView(p: Props) {
     overlay = useRef<MapboxOverlay | null>(null)
   const [flat, setFlat] = useState(false),
     [failed, setFailed] = useState(false),
-    [zoom, setZoom] = useState(14.8),
+    [zoom, setZoom] = useState(16),
     [tick, setTick] = useState(0)
   const latest = useRef(p)
   useEffect(() => {
@@ -164,10 +207,10 @@ export default function MapView(p: Props) {
       m = new maplibregl.Map({
         container: root.current!,
         style: style(latest.current.light),
-        center: centers[0],
-        zoom: 14.8,
-        pitch: 54,
-        bearing: -23,
+        center: latest.current.focus,
+        zoom: 16,
+        pitch: 57,
+        bearing: 14,
         maxPitch: 75,
         attributionControl: false,
       })
@@ -179,27 +222,6 @@ export default function MapView(p: Props) {
       const deck = new MapboxOverlay({
         interleaved: false,
         layers: [],
-        getTooltip: ({ object }) => {
-          if (!object?.category) return null
-          return {
-            text:
-              object.count > 1
-                ? object.count + ' reports · Zoom in'
-                : [
-                    object.id + '  ·  ' + object.category,
-                    object.place + '  ·  ' + object.status,
-                    object.sample ? 'SAMPLE' : 'Citizen report',
-                  ].join('\n'),
-            style: {
-              backgroundColor: '#0b1c2ff5',
-              color: '#eefaff',
-              padding: '12px 16px',
-              borderRadius: '12px',
-              fontSize: '13px',
-              boxShadow: '0 8px 28px #0005',
-            },
-          }
-        },
       })
       overlay.current = deck
       m.addControl(deck)
@@ -217,8 +239,9 @@ export default function MapView(p: Props) {
           setFailed(false)
       })
       m.on('click', (e) => {
-        if (!deck.pickObject({ x: e.point.x, y: e.point.y, radius: 6 }))
-          latest.current.pin([e.lngLat.lng, e.lngLat.lat])
+        if ((e.originalEvent.target as HTMLElement)?.closest('.civic-pin'))
+          return
+        latest.current.pin([e.lngLat.lng, e.lngLat.lat])
       })
     } catch {
       setFailed(true)
@@ -236,16 +259,106 @@ export default function MapView(p: Props) {
   useEffect(() => {
     map.current?.flyTo({
       center: p.focus,
-      zoom: 14.8,
+      zoom: 16,
       duration: 1250,
-      padding: {
-        left: innerWidth > 820 ? 330 : 0,
-        bottom: innerWidth > 820 ? 0 : 170,
-        top: 0,
-        right: 0,
-      },
+      offset: [
+        innerWidth > 820 ? (p.selected ? 230 : p.picking ? 180 : 0) : 0,
+        innerWidth <= 820 && (p.selected || p.picking) ? -145 : 0,
+      ],
     })
-  }, [p.focus])
+  }, [p.focus, p.selected, p.picking])
+  const incidents = p.layers.includes('Incidents')
+  const { rows: records, selected, marker } = p
+  useEffect(() => {
+    const m = map.current
+    if (!m) return
+    const drawn = new Map<string, maplibregl.Marker>()
+    const redraw = () => {
+      const bounds = m.getBounds(),
+        z = m.getZoom()
+      const groups = new Map<string, Incident[]>()
+      const step = 360 / 2 ** (Math.floor(z) + 3)
+      for (const r of records) {
+        if (
+          (!incidents && r.id !== selected) ||
+          (!bounds.contains(point(r)) && r.area !== 'Moodbidri')
+        )
+          continue
+        const id =
+          z >= 15 || r.id === selected
+            ? r.id
+            : Math.floor(r.lng / step) + '/' + Math.floor(r.lat / step)
+        const group = groups.get(id) || []
+        group.push(r)
+        groups.set(id, group)
+      }
+      const keep = new Set<string>()
+      for (const group of groups.values()) {
+        const r = group[0],
+          key = r.id + '-' + group.length
+        keep.add(key)
+        if (drawn.has(key)) continue
+        const el = document.createElement('button')
+        el.className =
+          'civic-pin ' +
+          (group.length > 1 ? 'cluster' : 'status' + color(r)) +
+          (r.id === selected ? ' current' : '')
+        el.title =
+          group.length > 1
+            ? group.length + ' reports'
+            : r.category + ' · ' + r.place + ' · ' + r.status
+        el.setAttribute('aria-label', el.title)
+        const inner = document.createElement('span')
+        inner.textContent =
+          group.length > 1
+            ? String(group.length)
+            : ['!', '•', '✓', '?'][color(r)]
+        el.appendChild(inner)
+        el.onclick = (e) => {
+          e.stopPropagation()
+          if (group.length > 1)
+            m.easeTo({ center: point(r), zoom: Math.min(16, z + 2) })
+          else latest.current.choose(r.id)
+        }
+        drawn.set(
+          key,
+          new maplibregl.Marker({
+            element: el,
+            anchor: 'bottom',
+            subpixelPositioning: true,
+            rotationAlignment: 'viewport',
+            pitchAlignment: 'viewport',
+          })
+            .setLngLat(point(r))
+            .addTo(m),
+        )
+      }
+      for (const [key, pin] of drawn)
+        if (!keep.has(key)) {
+          pin.remove()
+          drawn.delete(key)
+        }
+    }
+    redraw()
+    m.on('moveend', redraw)
+    return () => {
+      m.off('moveend', redraw)
+      for (const pin of drawn.values()) pin.remove()
+    }
+  }, [records, incidents, selected])
+  useEffect(() => {
+    if (!marker || !map.current) return
+    const pin = new maplibregl.Marker({ color: '#006cbd', draggable: true })
+      .setLngLat(marker)
+      .addTo(map.current)
+    pin.on('dragend', () => {
+      const p = pin.getLngLat()
+      latest.current.pin([p.lng, p.lat])
+    })
+    return () => {
+      pin.remove()
+    }
+  }, [marker])
   useEffect(() => {
     if (p.route.length)
       map.current?.fitBounds(
@@ -353,15 +466,25 @@ export default function MapView(p: Props) {
             getTargetColor: [255, 215, 82],
           }),
         traffic &&
-          new TripsLayer<Incident>({
+          new PathLayer<ReturnType<typeof flow>[number]>({
+            id: 'flow',
+            data: flow(p.updated),
+            getPath: (d) => d.path,
+            getWidth: 7,
+            widthUnits: 'pixels',
+            getColor: (d) => (d.speed < 20 ? [126, 65, 204] : [4, 125, 176]),
+          }),
+        traffic &&
+          new TripsLayer<ReturnType<typeof flow>[number]>({
             id: 'traffic',
-            data: rows,
-            getPath: segments,
-            getTimestamps: () => [0, 50, 100],
+            data: flow(p.updated),
+            getPath: (d) => d.path,
+            getTimestamps: (d) =>
+              d.path.map((_, i) => (100 * i) / (d.path.length - 1)),
             currentTime: tick,
-            trailLength: 38,
-            getColor: [31, 211, 255],
-            widthMinPixels: 6,
+            trailLength: 24,
+            getColor: [165, 249, 255],
+            widthMinPixels: 4,
           }),
         new PathLayer<Point[]>({
           id: 'route',
@@ -386,63 +509,16 @@ export default function MapView(p: Props) {
             diskResolution: 12,
             opacity: 0.86,
           }),
-        on('Incidents') &&
-          new ScatterplotLayer<(typeof pins)[number]>({
-            id: 'glow',
-            data: pins,
-            getPosition: point,
-            radiusUnits: 'pixels',
-            getRadius: 20,
-            getFillColor: (r) => [...rgb(r), 55],
-          }),
-        on('Incidents') &&
-          new ScatterplotLayer<(typeof pins)[number]>({
-            id: 'pins',
-            data: pins,
-            updateTriggers: { getPosition: [on('3D columns')] },
-            getPosition: (r) => [
-              r.lng,
-              r.lat,
-              on('3D columns') ? (color(r) === 0 ? 99 : 44) : 0,
-            ],
-            billboard: true,
-            radiusUnits: 'pixels',
-            getRadius: (r) => (r.count > 1 ? 16 : 11),
-            getFillColor: rgb,
-            stroked: true,
-            getLineColor: [255, 255, 255],
-            lineWidthMinPixels: 1.6,
-            pickable: true,
-            onClick: ({ object: r }) => {
-              if (r)
-                r.count > 1
-                  ? map.current?.easeTo({ center: point(r), zoom: zoom + 2 })
-                  : p.choose(r.id)
-            },
-          }),
-        on('Incidents') &&
-          new TextLayer<(typeof pins)[number]>({
-            id: 'numbers',
-            updateTriggers: { getPosition: [on('3D columns')] },
-            characterSet: 'auto',
-            data: pins,
-            getPosition: (r) => [
-              r.lng,
-              r.lat,
-              on('3D columns') ? (color(r) === 0 ? 99 : 44) : 0,
-            ],
-            getText: (r) =>
-              r.count > 1 ? String(r.count) : ['!', '•', '✓', '?'][color(r)],
-            getSize: 15,
-            fontWeight: 800,
-            getColor: [11, 27, 45],
-          }),
         new TextLayer<Incident>({
           id: 'alerts',
           characterSet: 'auto',
-          data: pins,
+          data: pins.filter(
+            (r) =>
+              (on('Inspections') && r.inspection) ||
+              (on('Hazards') && color(r) === 0),
+          ),
           getPosition: point,
-          getPixelOffset: [0, -29],
+          getPixelOffset: [0, -54],
           getText: (r) =>
             on('Inspections') && r.inspection
               ? r.inspection
@@ -461,15 +537,12 @@ export default function MapView(p: Props) {
           data: [
             ...(on('Facilities') ? facilities : []),
             ...(on('IoT') ? sensors : []),
-            ...(p.marker ? [p.marker] : []),
           ],
           getPosition: (x) => x,
           getText: (x) =>
-            x === p.marker
-              ? '◎ PIN'
-              : facilities.includes(x)
-                ? '◆ Service centre'
-                : '≈ ' + p.water + ' cm',
+            facilities.includes(x)
+              ? '◆ Service centre'
+              : '≈ ' + p.water + ' cm',
           getSize: 15,
           background: true,
           getBackgroundColor: [5, 33, 52],
@@ -515,13 +588,16 @@ export default function MapView(p: Props) {
                   () => m.zoomIn(),
                   () => m.zoomOut(),
                   () => m.rotateTo(m.getBearing() + 45),
-                  () => m.flyTo({ center: p.focus, zoom: 14.8 }),
+                  () => m.flyTo({ center: p.focus, zoom: 16 }),
                   () => {
                     m.easeTo({ pitch: flat ? 54 : 0 })
                     setFlat(!flat)
                   },
                   p.toggle,
-                  () => m.easeTo({ pitch: 68 }),
+                  () => {
+                    m.easeTo({ pitch: 68 })
+                    setFlat(false)
+                  },
                 ][i]()
             }}
           >

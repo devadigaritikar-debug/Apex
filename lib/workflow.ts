@@ -11,6 +11,7 @@ export const transitions = [
   [1],
 ]
 export const jurisdiction: Record<string, string> = {
+  'NH-169': departments[1],
   'NH-275': departments[1],
   'NH-48': departments[1],
   'NH-766': departments[1],
