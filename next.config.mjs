@@ -1,0 +1,2 @@
+for(const key of ['GEMINI_API_KEY','TRAFFIC_KEY','MAP_TILE_KEY','DATABASE_URL','STAFF_PIN','SESSION_SECRET']) if(!process.env[key]) console.info('Missing',key)
+export default {devIndicators:false,serverExternalPackages:['@prisma/client'],experimental:{cpus:3}}

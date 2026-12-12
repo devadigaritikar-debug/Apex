@@ -1,0 +1,16 @@
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*key*.txt
+*.txt
+uploads/
+node_modules/
+.next/
+*.tsbuildinfo
+*.log
+*.sqlite*
+next-env.d.ts
+.local/
+.playwright/

@@ -1,0 +1,1 @@
+node scripts/check.cjs && node node_modules/eslint/bin/eslint.js app lib && node node_modules/typescript/bin/tsc --noEmit
