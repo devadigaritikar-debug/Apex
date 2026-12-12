@@ -306,6 +306,24 @@ export default function Report({
       </div>
       {step === 1 ? (
         <div className="stack input-step">
+          <button
+            className="chip"
+            disabled={locked}
+            onClick={() => {
+              manualOnly(true)
+              change('There is a deep pothole near the bus stand.')
+              cat('Pothole')
+              edit(
+                'Please inspect and repair the reported pothole near Moodbidri bus stand.',
+              )
+              locate([...centers[5]])
+              setPlace('Bus stand · SAMPLE')
+              setArea('Moodbidri')
+              next(3)
+            }}
+          >
+            Try a sample report · no AI
+          </button>
           <small>
             {manual
               ? 'Manual mode. No content goes to Gemini.'

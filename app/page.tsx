@@ -1,6 +1,8 @@
 'use client'
 import './map.css'
 import './simple.css'
+import Assistant from './Assistant'
+import { Moon, Sun } from 'lucide-react'
 import Landing from './Landing'
 import { town, flow } from '../lib/town'
 import dynamic from 'next/dynamic'
@@ -191,6 +193,10 @@ function Home({ lang, language }: { lang: Lang; language: (x: Lang) => void }) {
       return ''
     }
   }
+  useEffect(() => {
+    const mode = localStorage.getItem('civic-theme')
+    if (mode) setTheme(mode)
+  }, [])
   const request = useRef<AbortController | null>(null)
   const ai: AI = async (task, text, fields = {}) => {
     request.current?.abort()
@@ -406,6 +412,17 @@ function Home({ lang, language }: { lang: Lang; language: (x: Lang) => void }) {
           ))}
         </nav>
         <div className="tools">
+          <button
+            className="icon"
+            aria-label="Toggle light and dark mode"
+            onClick={() => {
+              const mode = theme === 'light' ? 'dark' : 'light'
+              setTheme(mode)
+              localStorage.setItem('civic-theme', mode)
+            }}
+          >
+            {theme === 'light' ? <Moon size={18} /> : <Sun size={18} />}
+          </button>
           <button
             className="desktop"
             onClick={() =>
@@ -912,6 +929,26 @@ function Home({ lang, language }: { lang: Lang; language: (x: Lang) => void }) {
           </motion.aside>
         )}
       </div>
+      {['home', 'map', 'closed'].includes(panel) && (
+        <Assistant
+          rows={rows}
+          lang={lang}
+          ai={ai}
+          busy={busy}
+          notify={notify}
+          go={go}
+          choose={choose}
+          toggleTraffic={() => {
+            setLayers(['Incidents', 'Traffic'])
+            fly([...town])
+            go('map')
+          }}
+          show={(p) => {
+            setRoute(p)
+            go('closed')
+          }}
+        />
+      )}
       <Dialog.Root open={palette} onOpenChange={show}>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 bg-black/50 z-10" />

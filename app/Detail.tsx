@@ -8,6 +8,7 @@ import {
   similarity,
   localized,
 } from '../lib/workflow'
+import { Compare } from './Compare'
 import { Pick } from './Elements'
 export default function Detail({
   r,
@@ -35,7 +36,11 @@ export default function Detail({
   const t = useTranslations()
   const [note, write] = useState(''),
     [action, setAction] = useState('Observation'),
-    [kind, setKind] = useState('Additional'),
+    [kind, setKind] = useState(
+      r.media.some((m) => m.kind === 'Before') && role !== 'citizen'
+        ? 'After'
+        : 'Before',
+    ),
     [file, attach] = useState<File>(),
     [caption, describe] = useState(''),
     [answer, result] = useState(''),
@@ -81,6 +86,7 @@ export default function Detail({
         · {r.priority}
       </div>
       <h1>{r.category}</h1>
+      <Compare r={r} staff={staff} busy={busy} run={() => ask('compare')} />
       <p>
         {r.place} · {r.area} · {r.road}
       </p>
@@ -182,6 +188,8 @@ export default function Detail({
                 onClick={async () => {
                   if (file && (await upload(r.id, file, kind, caption))) {
                     attach(undefined)
+                    if (kind === 'Before' && staff) setKind('After')
+                    result('')
                     await refresh()
                     notify('Evidence added')
                   } else
@@ -194,11 +202,7 @@ export default function Detail({
               </button>
             </div>
           </details>
-          {staff && (
-            <button disabled={busy} onClick={() => ask('compare')}>
-              Send before / after images to Gemini
-            </button>
-          )}
+
         </>
       )}
       <details className="card">

@@ -15,7 +15,14 @@ export async function POST(
     guard(req, 'ai' + id, 5)
     guard(req, 'global-ai', 20)
     const task = z
-      .enum(['report', 'service', 'brief', 'translate', 'compare'])
+      .enum([
+        'report',
+        'service',
+        'brief',
+        'translate',
+        'compare',
+        'transcribe',
+      ])
       .parse((await params).task)
     const f = await req.formData(),
       lang = z.enum(['en', 'hi', 'kn']).parse(f.get('lang'))
@@ -46,7 +53,7 @@ export async function POST(
       if (task === 'compare') {
         if (role === 'citizen') throw Error()
         for (const kind of ['Before', 'After']) {
-          const m = r.media.find(
+          const m = r.media.findLast(
             (x) => x.kind === kind && x.type.startsWith('image/'),
           )
           if (!m) throw Error()
@@ -64,7 +71,7 @@ export async function POST(
     const file = f.get('file')
     if (file instanceof File) {
       if (
-        !['report', 'service'].includes(task) ||
+        !['report', 'service', 'transcribe'].includes(task) ||
         file.size > 10000000 ||
         !/^(image\/(jpeg|png|webp)|video\/(mp4|webm)|audio\/(webm|mpeg|ogg|mp4|wav)|application\/pdf)$/.test(
           file.type,
@@ -87,7 +94,7 @@ export async function POST(
       const ai = new GoogleGenAI({
         apiKey,
         httpOptions: {
-          timeout: file instanceof File ? 75000 : 30000,
+          timeout: task === 'compare' || file instanceof File ? 75000 : 30000,
           retryOptions: { attempts: 1 },
         },
       })
