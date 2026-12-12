@@ -4,15 +4,18 @@ import { LocateFixed, Mic, Sparkles, Camera } from 'lucide-react'
 import { categories, areas, roads, centers, distance } from '../lib/model'
 import { Point } from '../lib/geo'
 import { Row, Lang, AI, Send, Notify, dictate, upload } from '../lib/ui'
+import { voiceFile } from '../lib/voice'
+import { suggest } from '../lib/guess'
 import { Pick } from './Elements'
 async function reduce(file: File) {
   if (!file.type.startsWith('image/')) return file
   const img = await createImageBitmap(file),
     c = document.createElement('canvas'),
-    scale = Math.min(1, 960 / img.width)
+    scale = Math.min(1, 960 / Math.max(img.width, img.height))
   c.width = img.width * scale
   c.height = img.height * scale
   c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height)
+  img.close()
   const blob = await new Promise<Blob | null>((ok) =>
     c.toBlob(ok, 'image/jpeg', 0.72),
   )
@@ -42,103 +45,242 @@ export default function Report({
   busy: boolean
 }) {
   const t = useTranslations()
-  const [category, cat] = useState(categories[0]),
-    [road, setRoad] = useState(roads[0]),
-    [area, setArea] = useState(areas[0]),
+
+  const [category, cat] = useState(''),
+    [road, setRoad] = useState('Unspecified'),
+    [area, setArea] = useState('Moodbidri'),
     [place, setPlace] = useState(''),
     [original, write] = useState(''),
     [description, edit] = useState(''),
     [analysis, result] = useState(''),
-    [preview, review] = useState(false),
+    [step, next] = useState(1),
     [consent, allow] = useState(false),
-    [compressed, compress] = useState(false),
     [file, attach] = useState<File>(),
+    [audio, clip] = useState<File>(),
     [saving, save] = useState(false),
-    [recording, record] = useState(false)
-  const recorder = useRef<MediaRecorder | null>(null)
-  useEffect(
-    () => () => {
-      recorder.current?.stream.getTracks().forEach((track) => track.stop())
-    },
-    [],
-  )
+    [recording, record] = useState(false),
+    [preparing, prepare] = useState(false),
+    [error, fail] = useState(''),
+    [preview, show] = useState(''),
+    [playback, listen] = useState(''),
+    [manual, manualOnly] = useState(false),
+    [low, compress] = useState(false)
+  const recorder = useRef<MediaRecorder | null>(null),
+    mounted = useRef(true),
+    top = useRef<HTMLDivElement>(null)
+  const locked = busy || preparing || recording || saving
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      recorder.current?.stream.getTracks().forEach((t) => t.stop())
+    }
+  }, [])
+  useEffect(() => {
+    const url = file ? URL.createObjectURL(file) : ''
+    show(url)
+    return () => URL.revokeObjectURL(url)
+  }, [file])
+  useEffect(() => {
+    const url = audio ? URL.createObjectURL(audio) : ''
+    listen(url)
+    return () => URL.revokeObjectURL(url)
+  }, [audio])
+  useEffect(() => {
+    top.current?.closest('aside')?.scrollTo(0, 0)
+  }, [step])
+  function change(text: string) {
+    write(text)
+    result('')
+    cat('')
+    edit('')
+    fail('')
+  }
+  async function analyze(media = file, text = original) {
+    prepare(true)
+    fail('')
+    try {
+      const input = media ? await reduce(media) : undefined
+      const out = manual
+        ? null
+        : await ai('report', text, input ? { file: input } : {})
+      if (!mounted.current) return
+      const transcript = out?.transcript?.trim()
+      const request = [text, transcript]
+        .filter(Boolean)
+        .join(' ')
+        .slice(0, 2000)
+      if (transcript) write(request)
+      const issue = out?.issues?.[0]
+      cat(issue?.category || (manual && category) || suggest(request))
+      edit((out?.summary || request).slice(0, 2500))
+      result(
+        out
+          ? [
+              out.summary,
+              ...(out.issues || []).map((x) => x.category + ' · ' + x.reason),
+              out.uncertainty,
+            ]
+              .filter(Boolean)
+              .join('\n')
+              .slice(0, 6000)
+          : '',
+      )
+      if (!manual && !out)
+        fail(
+          'Analysis unavailable. Please describe the issue or choose its type below.',
+        )
+      else if (!issue && !manual)
+        fail(
+          out?.uncertainty ||
+            'Please add more detail so we can identify the problem.',
+        )
+    } catch {
+      fail(
+        'Could not read this file. Try a smaller photo or describe the issue.',
+      )
+    } finally {
+      prepare(false)
+    }
+  }
+  async function receive(f: File) {
+    if (f.size > 10000000 || !f.size) {
+      fail('Choose a file up to 10 MB.')
+      return
+    }
+    if (f.type.startsWith('audio/')) {
+      prepare(true)
+      try {
+        const normalized = await voiceFile(f)
+        if (!mounted.current) return
+        clip(normalized)
+        if (!manual) await analyze(normalized)
+      } catch (e) {
+        fail(e instanceof Error ? e.message : 'Try recording again.')
+      } finally {
+        prepare(false)
+      }
+      return
+    }
+    if (
+      ![
+        'image/png',
+        'image/jpeg',
+        'image/webp',
+        'video/mp4',
+        'video/webm',
+      ].includes(f.type)
+    ) {
+      fail('Use a JPEG, PNG, WebP, MP4 or WebM file.')
+      return
+    }
+    change(original)
+    attach(f)
+    if (!manual) await analyze(f)
+  }
   async function voice() {
     if (recording) {
       recorder.current?.stop()
       return
     }
+    if (
+      !navigator.mediaDevices?.getUserMedia ||
+      typeof MediaRecorder === 'undefined'
+    ) {
+      dictate(
+        lang,
+        (s) => {
+          const text = (original + ' ' + s).trim()
+          change(text)
+          if (!manual) void analyze(file, text)
+        },
+        notify,
+      )
+      return
+    }
+    let stream: MediaStream | undefined
+    prepare(true)
+    fail('')
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true },
+      })
+      if (!mounted.current) {
+        stream.getTracks().forEach((t) => t.stop())
+        return
+      }
       const rec = (recorder.current = new MediaRecorder(stream))
-      rec.ondataavailable = (e) =>
-        attach(
-          new File([e.data], 'voice.webm', { type: e.data.type.split(';')[0] }),
-        )
+      const chunks: Blob[] = []
+      rec.ondataavailable = (e) => {
+        if (e.data.size) chunks.push(e.data)
+      }
       rec.onstop = () => {
+        rec.stream.getTracks().forEach((t) => t.stop())
+        if (!mounted.current) return
         record(false)
-        stream.getTracks().forEach((track) => track.stop())
+        void receive(
+          new File(chunks, 'voice', {
+            type: rec.mimeType.split(';')[0] || 'audio/webm',
+          }),
+        )
       }
       rec.start()
       record(true)
       setTimeout(() => {
         if (rec.state === 'recording') rec.stop()
       }, 30000)
-    } catch {
-      notify('Microphone unavailable')
+    } catch (e) {
+      stream?.getTracks().forEach((t) => t.stop())
+      fail(
+        e instanceof DOMException && e.name === 'NotAllowedError'
+          ? 'Microphone blocked. Allow microphone access in the browser, then try again. You can also upload audio.'
+          : 'Microphone unavailable. Try an audio file or type your report.',
+      )
+    } finally {
+      prepare(false)
     }
   }
-  async function analyze() {
-    const out = await ai(
-      'report',
-      original + ' ' + place + ' ' + road,
-      file ? { file: compressed ? await reduce(file) : file } : {},
-    )
-    result(
-      out
-        ? JSON.stringify(out, null, 2)
-        : 'AI unavailable, using sample data · Manual draft',
-    )
-    if (out?.issues?.length) cat(out.issues[0].category)
-    edit(out?.summary || original)
-  }
   async function submit() {
-    if (!pin || !consent || saving) return
+    if (!pin || !consent || locked || !category) return
     save(true)
-    const id = await send({
-      action: 'submit',
-      category,
-      area,
-      road,
-      place,
-      original,
-      description,
-      ai: analysis,
-      lng: pin[0],
-      lat: pin[1],
-      consent,
-    })
-    if (id) {
+    try {
+      const id = await send({
+        action: 'submit',
+        category,
+        area,
+        road,
+        place: place.trim() || area,
+        original,
+        description,
+        ai: analysis,
+        lng: pin[0],
+        lat: pin[1],
+        consent,
+      })
+      if (!id) return
       let ok = true
-      if (file)
-        try {
+      try {
+        if (file)
           ok = await upload(
             id,
-            compressed ? await reduce(file) : file,
+            low ? await reduce(file) : file,
             'Before',
             description,
           )
-          await refresh()
-        } catch {
-          ok = false
-        }
+        if (audio) ok = (await upload(id, audio, 'Additional', original)) && ok
+      } catch {
+        ok = false
+      }
+      await refresh()
       choose(id)
       notify(
         ok
           ? 'Report submitted · ' + id
-          : 'Report saved. Evidence failed, retry in report.',
+          : 'Report saved. Evidence upload failed. Retry from the report.',
       )
+    } finally {
+      save(false)
     }
-    save(false)
   }
   const matches = pin
     ? rows.filter(
@@ -148,59 +290,183 @@ export default function Report({
           Date.now() - r.time < 30 * 86400000,
       )
     : []
+  const type = (
+    <Pick
+      name="Issue type · change if needed"
+      list={['Choose an issue', ...categories]}
+      value={category || 'Choose an issue'}
+      change={(s) => cat(categories.includes(s) ? s : '')}
+    />
+  )
   return (
     <>
-      {preview ? (
-        <>
-          <h3>{t('review')}</h3>
-          <div className="card">
-            {category} · {road} · {area}
-            <p>
-              {place} · {pin?.join(', ')}
-            </p>
-            <small>
-              Original · {original} {file?.name}
-            </small>
-          </div>
+      <div ref={top} className="step">
+        Step {step} of 3 ·{' '}
+        {['What happened?', 'Where is it?', 'Check your report'][step - 1]}
+      </div>
+      {step === 1 ? (
+        <div className="stack input-step">
+          <small>
+            {manual
+              ? 'Manual mode. No content goes to Gemini.'
+              : 'Adding a photo, recording or creating a draft sends selected content to Gemini. Avoid personal details.'}
+          </small>
+          <label className="drop">
+            <input
+              className="sr-only"
+              type="file"
+              accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,audio/*"
+              disabled={locked}
+              onChange={(e) => {
+                const f = e.target.files?.[0]
+                e.target.value = ''
+                if (f) void receive(f)
+              }}
+            />
+            {file?.type.startsWith('image') && preview ? (
+              <img alt="Selected evidence" src={preview} />
+            ) : (
+              <Camera size={28} />
+            )}
+            <strong>{file ? 'Replace attachment' : 'Add a photo'}</strong>
+            <span>{file?.name || 'Photo, video or audio · up to 10 MB'}</span>
+          </label>
+          {file && (
+            <button
+              disabled={locked}
+              onClick={() => {
+                attach(undefined)
+                change(original)
+              }}
+            >
+              Remove attachment
+            </button>
+          )}
           <label>
-            Public description
+            {t('description')}
             <textarea
-              value={description}
-              maxLength={2500}
-              onChange={(e) => edit(e.target.value)}
+              maxLength={2000}
+              disabled={locked}
+              value={original}
+              onChange={(e) => change(e.target.value)}
+              placeholder="For example, rainwater is blocking the bus stand entrance."
             />
           </label>
-          {matches.length > 0 && (
-            <div className="card">
-              Possible duplicates within 250 m ·{' '}
-              {matches.map((x) => x.id).join(', ')}. Staff must review.
+          <button
+            className={recording ? 'recording' : 'card'}
+            disabled={busy || preparing}
+            onClick={voice}
+          >
+            <Mic size={18} />
+            {recording
+              ? 'Stop recording'
+              : manual
+                ? 'Record a voice note'
+                : 'Speak instead of typing'}
+          </button>
+          <button
+            className="link"
+            disabled={locked}
+            onClick={() =>
+              dictate(
+                lang,
+                (s) => {
+                  change((original + ' ' + s).trim())
+                },
+                notify,
+              )
+            }
+          >
+            Use browser dictation
+          </button>
+          {audio && (
+            <>
+              <audio src={playback} controls />
+              <button disabled={locked} onClick={() => clip(undefined)}>
+                Remove voice note
+              </button>
+            </>
+          )}
+          {error && (
+            <p role="alert" className="card">
+              {error}
+            </p>
+          )}
+          {analysis && (
+            <div className="ai-draft stack">
+              <strong className="row">
+                <Sparkles size={17} />
+                Gemini suggests · {category || 'Needs details'}
+              </strong>
+              <p>{description}</p>
+              <small>AI draft · you can edit before sending</small>
             </div>
           )}
+          {(error || manual || analysis) && type}
           <button
             className="primary"
-            disabled={description.trim().length < 4 || saving}
-            onClick={submit}
+            disabled={locked || (!original.trim() && !file && !audio)}
+            onClick={async () => {
+              if (!description && !analysis && !error) {
+                await analyze()
+                if (!mounted.current) return
+              } else if (!description) edit(original)
+              next(2)
+            }}
           >
-            {t('submit')}
+            {analysis || manual || error
+              ? 'Choose location'
+              : 'Create report from description'}
           </button>
-          <button onClick={() => review(false)}>Edit details</button>
-        </>
-      ) : (
+          <label className="row">
+            <input
+              type="checkbox"
+              checked={manual}
+              disabled={locked}
+              onChange={(e) => {
+                manualOnly(e.target.checked)
+                change(original)
+              }}
+            />
+            Write manually without Gemini
+          </label>
+          {file?.type.startsWith('image') && (
+            <label className="row">
+              <input
+                type="checkbox"
+                checked={low}
+                onChange={(e) => compress(e.target.checked)}
+              />
+              Save only a compressed copy of the photo
+            </label>
+          )}
+        </div>
+      ) : step === 2 ? (
         <>
-          <div className="grid2">
-            <Pick
-              name="Category"
-              list={categories}
-              value={category}
-              change={cat}
-            />
-            <Pick
-              name="Road"
-              list={[...roads, 'Bridge', 'Flyover', 'Drainage']}
-              value={road}
-              change={setRoad}
-            />
-          </div>
+          <p>Tap the map or use GPS. Drag the blue pin to correct it.</p>
+          <button
+            className="card"
+            onClick={() =>
+              navigator.geolocation?.getCurrentPosition(
+                (p) => {
+                  const pos: Point = [p.coords.longitude, p.coords.latitude]
+                  const d = centers.map((c) =>
+                    distance(
+                      { lng: c[0], lat: c[1] },
+                      { lng: pos[0], lat: pos[1] },
+                    ),
+                  )
+                  setArea(areas[d.indexOf(Math.min(...d))])
+                  locate(pos)
+                },
+                () => notify('GPS blocked. Choose a point on the map.'),
+                { timeout: 9000 },
+              )
+            }
+          >
+            <LocateFixed size={17} />
+            Use my location
+          </button>
           <Pick
             name="Area"
             list={areas}
@@ -210,125 +476,90 @@ export default function Report({
               locate([...centers[areas.indexOf(s)]])
             }}
           />
-          <label>
-            Landmark and direction
-            <input
-              maxLength={160}
-              value={place}
-              onChange={(e) => setPlace(e.target.value)}
-              placeholder="Near market, northbound"
-            />
-          </label>
-          <p className="sub">
-            Tap the map to place a pin or use GPS. Public locations are visible
-            to everyone.
-          </p>
           <button
-            className="card"
+            className="link"
             onClick={() =>
-              navigator.geolocation.getCurrentPosition(
-                (p) => locate([p.coords.longitude, p.coords.latitude]),
-                () => notify('GPS unavailable. Tap the map.'),
-              )
+              locate(pin ? [...pin] : [...centers[areas.indexOf(area)]])
             }
           >
-            <LocateFixed size={17} />
-            {pin ? pin.map((x) => x.toFixed(5)).join(', ') : 'Use my location'}
+            {pin
+              ? 'Pin · ' + pin[1].toFixed(5) + ', ' + pin[0].toFixed(5)
+              : 'Use ' + area + ' centre'}
           </button>
           <label>
-            {t('description')}
-            <textarea
-              maxLength={2000}
-              value={original}
-              onChange={(e) => {
-                write(e.target.value)
-                edit(e.target.value)
-                result('')
-              }}
+            Landmark or direction (optional)
+            <input
+              value={place}
+              maxLength={160}
+              onChange={(e) => setPlace(e.target.value)}
+              placeholder="Near the bus stand"
             />
           </label>
-          <div className="row">
-            <button
-              onClick={() =>
-                dictate(
-                  lang,
-                  (s) => {
-                    write(s)
-                    edit(s)
-                  },
-                  notify,
-                )
-              }
-            >
-              <Mic size={16} />
-              Dictate
-            </button>
-            <button onClick={voice}>
-              {recording ? 'Stop recording' : 'Record voice'}
-            </button>
+          <details>
+            <summary>Road details (optional)</summary>
+            <Pick
+              name="Road"
+              list={[...roads, 'Bridge', 'Flyover', 'Drainage']}
+              value={road}
+              change={setRoad}
+            />
+          </details>
+          <button className="primary" disabled={!pin} onClick={() => next(3)}>
+            {t('review')}
+          </button>
+        </>
+      ) : (
+        <div className="stack review-step">
+          <div className="card">
+            {place ? place + ' · ' : ''}
+            {area}
+            <br />
+            <small>
+              {pin?.[1].toFixed(5)}, {pin?.[0].toFixed(5)}
+            </small>
           </div>
+          {error && <small>{error}</small>}
+          {type}
           <label>
-            <span className="row">
-              <Camera size={17} />
-              Photo, audio or short video · 10 MB
-            </span>
-            <input
-              type="file"
-              accept="image/jpeg,image/png,image/webp,audio/*,video/mp4,video/webm"
-              onChange={(e) => attach(e.target.files?.[0])}
+            {analysis
+              ? 'Gemini draft · edit before sending'
+              : 'Public description'}
+            <textarea
+              value={description}
+              maxLength={2500}
+              onChange={(e) => edit(e.target.value)}
             />
           </label>
-          {file && (
-            <button onClick={() => attach(undefined)}>
-              Remove {file.name}
-            </button>
+          {matches.length > 0 && (
+            <div className="card">
+              Similar reports nearby · {matches.map((x) => x.id).join(', ')}.
+              Staff will review.
+            </div>
           )}
-          <label className="row">
-            <input
-              type="checkbox"
-              checked={compressed}
-              onChange={(e) => compress(e.target.checked)}
-            />
-            Compress images before sending (only compressed copy retained)
-          </label>
           <label className="row">
             <input
               type="checkbox"
               checked={consent}
               onChange={(e) => allow(e.target.checked)}
             />
-            I consent to location and evidence storage. AI analysis sends
-            selected data to Google. No personal details.
+            I agree to share this description and pin publicly and store the
+            evidence for staff review.
           </label>
-          <button
-            className="card"
-            disabled={!consent || busy || (!original && !file)}
-            onClick={analyze}
-          >
-            <Sparkles size={17} />
-            Draft with Gemini
-          </button>
           <button
             className="primary"
             disabled={
-              !pin ||
-              !place.trim() ||
-              !consent ||
-              busy ||
-              recording ||
-              (!original && !file)
+              !consent || !category || description.trim().length < 4 || locked
             }
-            onClick={() => review(true)}
+            onClick={submit}
           >
-            {t('review')}
+            {t('submit')}
           </button>
-        </>
-      )}
-      {analysis && (
-        <div className="card">
-          <strong>AI observations · unverified</strong>
-          <pre className="whitespace-pre-wrap text-xs">{analysis}</pre>
         </div>
+      )}
+      {step > 1 && (
+        <button disabled={saving} onClick={() => next(step - 1)}>
+          Back
+        </button>
       )}
     </>
   )

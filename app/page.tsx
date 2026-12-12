@@ -1,8 +1,12 @@
 'use client'
 import './map.css'
+import './simple.css'
+import Landing from './Landing'
+import { town, flow } from '../lib/town'
 import dynamic from 'next/dynamic'
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import {
+  House,
   Map as MapIcon,
   ClipboardList,
   Landmark,
@@ -15,19 +19,12 @@ import {
   Layers,
   Route,
   X,
-  ChevronRight,
-  ChevronLeft,
   Mic,
-  ArrowUpRight,
   MapPin,
-  Radio,
   Activity,
-  CheckCircle2,
-  TriangleAlert,
   Play,
   Pause,
   Info,
-  LocateFixed,
 } from 'lucide-react'
 import { NextIntlClientProvider, useTranslations } from 'next-intl'
 import { motion } from 'framer-motion'
@@ -65,6 +62,7 @@ const MapView = dynamic(() => import('./Map'), {
   ),
 })
 const nav = [
+  ['home', House],
   ['map', MapIcon],
   ['list', ClipboardList],
   ['services', Landmark],
@@ -95,16 +93,16 @@ function Home({ lang, language }: { lang: Lang; language: (x: Lang) => void }) {
   const [rows, setRows] = useState<Row[]>([]),
     [role, setRole] = useState('citizen'),
     [demo, setDemo] = useState(false)
-  const [panel, open] = useState('map'),
+  const [panel, open] = useState('home'),
     [selected, select] = useState(''),
-    [theme, setTheme] = useState('dark'),
+    [theme, setTheme] = useState('light'),
     [large, enlarge] = useState(false),
     [plain, simplify] = useState(false)
-  const [enabled, setLayers] = useState(layers.slice(0, 3)),
-    [focus, fly] = useState<Point>(centers[0]),
+  const [enabled, setLayers] = useState(['Incidents']),
+    [focus, fly] = useState<Point>(town),
     [pin, setPin] = useState<Point>(),
     [route, setRoute] = useState<Point[]>([])
-  const [from, start] = useState(0),
+  const [from, start] = useState(5),
     [to, end] = useState(2),
     [filters, filter] = useState(initial),
     [q, query] = useState(''),
@@ -144,7 +142,8 @@ function Home({ lang, language }: { lang: Lang; language: (x: Lang) => void }) {
         e.preventDefault()
         show(true)
       }
-      if (e.key === 'Escape') open('map')
+      if (e.key === 'Escape' && !document.querySelector('[role=dialog]'))
+        open('home')
     }
     window.addEventListener('keydown', key)
     const timer = setInterval(refresh, 45000)
@@ -192,7 +191,11 @@ function Home({ lang, language }: { lang: Lang; language: (x: Lang) => void }) {
       return ''
     }
   }
+  const request = useRef<AbortController | null>(null)
   const ai: AI = async (task, text, fields = {}) => {
+    request.current?.abort()
+    const controller = new AbortController()
+    request.current = controller
     wait(true)
     try {
       const f = new FormData()
@@ -203,14 +206,22 @@ function Home({ lang, language }: { lang: Lang; language: (x: Lang) => void }) {
         consent: 'true',
       }))
         f.set(k, v)
-      const res = await fetch('/api/ai/' + task, { method: 'POST', body: f }),
+      const res = await fetch('/api/ai/' + task, {
+          method: 'POST',
+          body: f,
+          signal: controller.signal,
+        }),
         d = await res.json()
       if (d.result) return d.result
     } catch {
     } finally {
-      wait(false)
+      if (request.current === controller) {
+        wait(false)
+        request.current = null
+      }
     }
-    notify('AI unavailable, using sample data. Manual review required.')
+    if (controller.signal.aborted) return null
+    notify('AI unavailable. You can still write a report manually.')
     return null
   }
   const centered = useRef(false)
@@ -222,10 +233,39 @@ function Home({ lang, language }: { lang: Lang; language: (x: Lang) => void }) {
     }
   }, [rows, selected])
   const go = (s: string) => {
+    if (s !== panel) request.current?.abort()
     open(s)
     show(false)
+    if (s === 'map' && panel === 'home') fly(town)
     if (s !== 'detail') history.replaceState(null, '', '/')
-    if (s === 'report') setPin(undefined)
+    if (s === 'report' && panel !== 'report') {
+      setPin(undefined)
+      fly(town)
+    }
+    if (s === 'home') {
+      setLayers(['Incidents'])
+      query('')
+      filter(initial)
+      setRoute([])
+      animate(false)
+      slide(65)
+    }
+  }
+  const track = (value: string) => {
+    if (!value) {
+      query('')
+      filter(initial)
+      go('list')
+      return
+    }
+    const found = rows.find((x) => x.id.toLowerCase() === value.toLowerCase())
+    if (found) choose(found.id)
+    else {
+      filter(initial)
+      slide(65)
+      query(value)
+      go('list')
+    }
   }
   const choose = (id: string) => {
     const r = rows.find((x) => x.id === id)
@@ -236,27 +276,33 @@ function Home({ lang, language }: { lang: Lang; language: (x: Lang) => void }) {
   }
   const toggle = (s: string) =>
     setLayers((a) => (a.includes(s) ? a.filter((x) => x !== s) : [...a, s]))
-  const visible = rows.filter(
-    (r) =>
-      [r.id, r.place, r.category, r.area, r.road, r.description]
-        .join(' ')
-        .toLowerCase()
-        .includes(q.toLowerCase()) &&
-      (['category', 'status', 'area', 'road'] as const).every(
-        (k) => !filters[k] || filters[k] === r[k],
-      ) &&
-      (!filters.from || r.time >= Date.parse(filters.from)) &&
-      (!filters.to || r.time < Date.parse(filters.to) + 86400000) &&
-      (days === 65 || r.time > Date.now() - days * 86400000),
+  const visible = useMemo(
+    () =>
+      rows.filter(
+        (r) =>
+          [
+            r.id,
+            r.place,
+            r.category,
+            r.area,
+            r.road,
+            r.description,
+            r.mine ? 'mine' : '',
+          ]
+            .join(' ')
+            .toLowerCase()
+            .includes(q.toLowerCase()) &&
+          (['category', 'status', 'area', 'road'] as const).every(
+            (k) => !filters[k] || filters[k] === r[k],
+          ) &&
+          (!filters.from || r.time >= Date.parse(filters.from)) &&
+          (!filters.to || r.time < Date.parse(filters.to) + 86400000) &&
+          (days === 65 || r.time > Date.now() - days * 86400000),
+      ),
+    [q, filters, days, rows],
   )
   const r = rows.find((x) => x.id === selected)
   const controls = { ai, send, notify, refresh, lang, rows, role, choose, busy }
-  const stats = [
-    visible.filter((x) => ![2].includes(color(x)) && x.status !== 'Rejected')
-      .length,
-    visible.filter((x) => color(x) === 0).length,
-    visible.filter((x) => color(x) === 2).length,
-  ]
   const voice = () =>
     dictate(
       lang,
@@ -306,6 +352,9 @@ function Home({ lang, language }: { lang: Lang; language: (x: Lang) => void }) {
       <input
         aria-label={t('search')}
         value={q}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') track(q)
+        }}
         onChange={(e) => query(e.target.value)}
         placeholder={t('search')}
       />
@@ -334,7 +383,7 @@ function Home({ lang, language }: { lang: Lang; language: (x: Lang) => void }) {
   return (
     <main className={theme} style={{ fontSize: large ? '17px' : '14px' }}>
       <header>
-        <button className="brand !p-0" onClick={() => go('map')}>
+        <button className="brand !p-0" onClick={() => go('home')}>
           <img src="/mark.svg" alt="" />
           <div>
             Civic<span>Lens</span>
@@ -385,40 +434,92 @@ function Home({ lang, language }: { lang: Lang; language: (x: Lang) => void }) {
           </button>
         </div>
       </header>
-      <div className="workspace">
-        <MapView
-          rows={visible}
-          layers={enabled}
-          focus={focus}
-          route={route}
-          water={water}
-          light={theme === 'light'}
-          toggle={() => setTheme(theme === 'light' ? 'dark' : 'light')}
-          choose={
-            panel === 'report'
-              ? (id) => {
-                  const x = rows.find((r) => r.id === id)
-                  if (x) setPin(point(x))
-                }
-              : choose
-          }
-          marker={panel === 'report' ? pin : undefined}
-          pin={(p) => {
-            if (panel === 'report') {
-              setPin(p)
-              notify('Pin placed')
-            } else go('closed')
-          }}
-        />
+      <div className={'workspace panel-' + panel}>
+        {panel === 'home' ? (
+          <Landing
+            rows={rows}
+            go={go}
+            choose={choose}
+            track={track}
+            lang={lang}
+          />
+        ) : (
+          <MapView
+            selected={panel === 'detail' ? selected : undefined}
+            picking={panel === 'report'}
+            updated={updated}
+            rows={visible}
+            layers={panel === 'report' ? [] : enabled}
+            focus={focus}
+            route={route}
+            water={water}
+            light={theme === 'light'}
+            toggle={() => setTheme(theme === 'light' ? 'dark' : 'light')}
+            choose={
+              panel === 'report'
+                ? (id) => {
+                    const x = rows.find((r) => r.id === id)
+                    if (x) setPin(point(x))
+                  }
+                : choose
+            }
+            marker={panel === 'report' ? pin : undefined}
+            pin={(p) => {
+              if (panel === 'report') {
+                setPin(p)
+                notify('Pin placed')
+              }
+            }}
+          />
+        )}
         {['map', 'closed'].includes(panel) && (
           <div className="hud">
             <div className="maptools">{tools}</div>
-            {panel === 'closed' && (
-              <button className="glass restore" onClick={() => go('map')}>
-                <ChevronRight />
-                HighwayWatch
-              </button>
-            )}
+
+            <div className="map-place glass">
+              <MapPin size={18} />
+              <select
+                aria-label="Explore area"
+                value={
+                  areas[
+                    centers.findIndex(
+                      (c) =>
+                        Math.hypot(c[0] - focus[0], c[1] - focus[1]) < 0.08,
+                    )
+                  ] || ''
+                }
+                onChange={(e) => {
+                  if (e.target.value) {
+                    fly(centers[areas.indexOf(e.target.value)])
+                    filter({ ...filters, area: '' })
+                    setRoute([])
+                  }
+                }}
+              >
+                <option disabled value="">
+                  Choose area
+                </option>
+                {areas.map((a) => (
+                  <option key={a}>{a}</option>
+                ))}
+              </select>
+            </div>
+            <button
+              className={
+                'traffic-switch glass ' +
+                (enabled.includes('Traffic') ? 'chosen' : '')
+              }
+              onClick={() => {
+                toggle('Traffic')
+                if (!enabled.includes('Traffic')) {
+                  setRoute([])
+                  fly([...town])
+                }
+              }}
+            >
+              <Activity size={17} />
+              Traffic
+            </button>
             <div className="legend glass">
               {['Urgent review', 'Pending', 'Verified', 'Unassessed'].map(
                 (s, i) => (
@@ -431,19 +532,27 @@ function Home({ lang, language }: { lang: Lang; language: (x: Lang) => void }) {
             </div>
             <button className="source glass" onClick={() => go('sources')}>
               <Info size={15} />
-              {t('sample')} · Karnataka
+              {t('sample')} reports · Moodbidri 3D model
             </button>
           </div>
         )}
-        {enabled.some((x) => ['Traffic', 'IoT'].includes(x)) && (
-          <small className="feed glass">
-            SAMPLE {updated && simulated.read(updated).stale ? 'STALE' : ''} ·{' '}
-            {enabled.includes('Traffic') ? 'Traffic ' : ''}
-            {enabled.includes('IoT') ? water + ' cm ' : ''}{' '}
-            {new Date(updated).toLocaleTimeString()}
-          </small>
+
+        {['map', 'closed'].includes(panel) && enabled.includes('Traffic') && (
+          <div className="feed glass">
+            <strong>Moodbidri · SAMPLE</strong>
+            <small> {new Date(updated).toLocaleTimeString()}</small>
+            {flow(updated).map((l) => (
+              <div key={l.name} className="split">
+                <small>{l.name}</small>
+                <b>{l.speed} km/h</b>
+              </div>
+            ))}
+          </div>
         )}
-        {panel !== 'closed' && (
+        {panel === 'map' && enabled.includes('IoT') && (
+          <span className="iot glass">Sample water level · {water} cm</span>
+        )}
+        {!['home', 'map', 'closed'].includes(panel) && (
           <motion.aside
             key={panel}
             ref={ref}
@@ -461,80 +570,7 @@ function Home({ lang, language }: { lang: Lang; language: (x: Lang) => void }) {
                     : '')
             }
           >
-            {panel === 'map' ? (
-              <>
-                <div className="split">
-                  <div className="row eyebrow">
-                    <Radio size={15} /> KARNATAKA · {t('sample').toUpperCase()}
-                  </div>
-                  <button
-                    title="Collapse"
-                    className="icon"
-                    onClick={() => go('closed')}
-                  >
-                    <ChevronLeft size={18} />
-                  </button>
-                </div>
-                <div className="split">
-                  <h1>HighwayWatch</h1>
-                  <span className="tag">3D</span>
-                </div>
-                {search}
-                <div className="stats">
-                  {[Activity, TriangleAlert, CheckCircle2].map((I, i) => (
-                    <div key={i}>
-                      <div className="row">
-                        <I
-                          size={15}
-                          color={['#42bee9', colors[0], colors[2]][i]}
-                        />
-                        <small>{t(['open', 'urgent', 'verified'][i])}</small>
-                      </div>
-                      <motion.strong
-                        key={stats[i]}
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                      >
-                        {stats[i]}
-                      </motion.strong>
-                    </div>
-                  ))}
-                </div>
-                <div className="desktop stack">
-                  <hr />
-                  <div className="split">
-                    <h3>{t('near')}</h3>
-                    <button className="link" onClick={() => go('list')}>
-                      {t('all')} <ArrowUpRight size={14} />
-                    </button>
-                  </div>
-                  <div>
-                    {ready ? (
-                      list(visible.slice(0, 4))
-                    ) : (
-                      <div className="card h-40 animate-pulse" />
-                    )}
-                  </div>
-                  <div className="split">
-                    <small>Explore by area</small>
-                    <LocateFixed size={16} />
-                  </div>
-                  <div className="badges">
-                    {areas.map((a, i) => (
-                      <button
-                        key={a}
-                        className={
-                          'chip ' + (focus === centers[i] ? 'chosen' : '')
-                        }
-                        onClick={() => fly(centers[i])}
-                      >
-                        {a}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </>
-            ) : (
+            {
               <>
                 <div className="split">
                   <h2>
@@ -544,7 +580,23 @@ function Home({ lang, language }: { lang: Lang; language: (x: Lang) => void }) {
                         ? 'Data & privacy'
                         : t(panel)}
                   </h2>
-                  <button title="Close" onClick={() => go('map')}>
+                  <button
+                    title="Close"
+                    onClick={() =>
+                      go(
+                        [
+                          'report',
+                          'desk',
+                          'list',
+                          'services',
+                          'settings',
+                          'alerts',
+                        ].includes(panel)
+                          ? 'home'
+                          : 'map',
+                      )
+                    }
+                  >
                     <X size={20} />
                   </button>
                 </div>
@@ -615,7 +667,7 @@ function Home({ lang, language }: { lang: Lang; language: (x: Lang) => void }) {
                     lang={lang}
                     showOffices={() => {
                       if (!enabled.includes('Facilities')) toggle('Facilities')
-                      fly([...centers[0]])
+                      fly([...town])
                       go('closed')
                     }}
                   />
@@ -676,7 +728,11 @@ function Home({ lang, language }: { lang: Lang; language: (x: Lang) => void }) {
                           className={
                             'card ' + (enabled.includes(k) ? 'chosen' : '')
                           }
-                          onClick={() => toggle(k)}
+                          onClick={() => {
+                            toggle(k)
+                            if (k === 'Traffic' && !enabled.includes(k))
+                              fly([...town])
+                          }}
                         >
                           {k}
                         </button>
@@ -824,9 +880,11 @@ function Home({ lang, language }: { lang: Lang; language: (x: Lang) => void }) {
                       illustrative.
                     </p>
                     <p>
-                      Traffic and sensors simulate updates every five seconds.
-                      GPS and evidence metadata support review and cannot prove
-                      a claim. Only authorized people verify completion.
+                      Moodbidri traffic speeds are simulated every 15 seconds.
+                      Its 3D streetscape uses illustrative blocks along mapped
+                      roads. Sensors update every five seconds. GPS and evidence
+                      metadata support review and cannot prove a claim. Only
+                      authorized people verify completion.
                     </p>
                     <p>
                       Descriptions, locations and timeline notes are public.
@@ -850,7 +908,7 @@ function Home({ lang, language }: { lang: Lang; language: (x: Lang) => void }) {
                   {t('voice')}
                 </button>
               </>
-            )}
+            }
           </motion.aside>
         )}
       </div>
@@ -876,7 +934,17 @@ function Home({ lang, language }: { lang: Lang; language: (x: Lang) => void }) {
       </Dialog.Root>
       {(message || busy) && (
         <div role="status" className="toast glass">
-          {busy ? 'Reviewing with Gemini…' : message}
+          {busy ? (
+            <span className="row">
+              <span className="spin" />
+              Working with Gemini…
+              <button className="chip" onClick={() => request.current?.abort()}>
+                Cancel
+              </button>
+            </span>
+          ) : (
+            message
+          )}
         </div>
       )}
     </main>

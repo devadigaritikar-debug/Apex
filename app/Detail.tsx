@@ -65,7 +65,9 @@ export default function Detail({
     const out = await ai(task, '', { id: r.id })
     result(
       out
-        ? JSON.stringify(out, null, 2)
+        ? [out.summary, ...(out.actions || []), out.uncertainty]
+            .filter(Boolean)
+            .join('\n\n')
         : 'AI unavailable, using sample data. Check recorded history.',
     )
   }

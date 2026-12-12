@@ -66,7 +66,7 @@ export async function POST(
       if (
         !['report', 'service'].includes(task) ||
         file.size > 10000000 ||
-        !/^(image\/(jpeg|png|webp)|video\/(mp4|webm)|audio\/(webm|mpeg|ogg|mp4)|application\/pdf)$/.test(
+        !/^(image\/(jpeg|png|webp)|video\/(mp4|webm)|audio\/(webm|mpeg|ogg|mp4|wav)|application\/pdf)$/.test(
           file.type,
         )
       )
@@ -86,10 +86,14 @@ export async function POST(
     if (apiKey) {
       const ai = new GoogleGenAI({
         apiKey,
-        httpOptions: { timeout: 22000, retryOptions: { attempts: 1 } },
+        httpOptions: {
+          timeout: file instanceof File ? 75000 : 30000,
+          retryOptions: { attempts: 1 },
+        },
       })
       for (let i = 0; i < 2; i++)
         try {
+          if (req.signal.aborted) return Response.json({ fallback: true })
           const out = await ai.models.generateContent({
             model: process.env.GEMINI_MODEL || 'gemini-3.1-flash-lite',
             contents: [
@@ -99,6 +103,7 @@ export async function POST(
               },
             ],
             config: {
+              abortSignal: req.signal,
               systemInstruction:
                 prompt +
                 ' Response language: ' +
@@ -110,7 +115,10 @@ export async function POST(
             },
           })
           return Response.json({
-            result: schema.parse(JSON.parse(out.text || '')),
+            result: {
+              ...schema.parse(JSON.parse(out.text || '')),
+              ...(task === 'report' ? { humanReviewRequired: true } : {}),
+            },
           })
         } catch {}
     }

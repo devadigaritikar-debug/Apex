@@ -11,7 +11,10 @@ export type AI = (
   fields?: Record<string, string | File>,
 ) => Promise<{
   summary: string
-  issues?: { category: string }[]
+  issues?: { category: string; reason: string; priority: string }[]
+  uncertainty?: string
+  actions?: string[]
+  missing?: string[]
   transcript?: string
 } | null>
 export type Notify = (s: string) => void
@@ -32,6 +35,7 @@ export const layers = [
 ]
 export const messages = {
   en: {
+    home: 'Home',
     map: 'Map',
     list: 'Reports',
     services: 'Services',
@@ -59,6 +63,7 @@ export const messages = {
     timeline: 'History',
   },
   kn: {
+    home: 'ಮುಖಪುಟ',
     map: 'ನಕ್ಷೆ',
     list: 'ವರದಿಗಳು',
     services: 'ಸೇವೆಗಳು',
@@ -86,6 +91,7 @@ export const messages = {
     timeline: 'ಇತಿಹಾಸ',
   },
   hi: {
+    home: 'होम',
     map: 'नक्शा',
     list: 'रिपोर्ट',
     services: 'सेवाएँ',
@@ -134,6 +140,7 @@ export async function upload(
   return (await fetch('/api/media', { method: 'POST', body: f })).ok
 }
 export function speak(text: string, lang: Lang) {
+  if (!('speechSynthesis' in window)) return
   speechSynthesis.cancel()
   const s = new SpeechSynthesisUtterance(text)
   s.lang = lang + '-IN'
@@ -146,7 +153,7 @@ export function dictate(lang: Lang, onText: Notify, notify: Notify) {
       lang: string
       start: () => void
       onresult: (e: { results: { transcript: string }[][] }) => void
-      onerror: () => void
+      onerror: (e: { error: string }) => void
     }
   >
   const Speech = w.SpeechRecognition || w.webkitSpeechRecognition
@@ -155,7 +162,16 @@ export function dictate(lang: Lang, onText: Notify, notify: Notify) {
   const rec = new Speech()
   rec.lang = lang + '-IN'
   rec.onresult = (e) => onText(e.results[0][0].transcript)
-  rec.onerror = () => notify('Voice input unavailable')
-  rec.start()
-  notify('Listening…')
+  rec.onerror = (e) =>
+    notify(
+      e.error === 'not-allowed'
+        ? 'Allow microphone access to dictate.'
+        : 'Dictation unavailable. Use the voice recorder or attach audio.',
+    )
+  try {
+    rec.start()
+    notify('Listening…')
+  } catch {
+    notify('Cannot start dictation. Try the voice recorder.')
+  }
 }

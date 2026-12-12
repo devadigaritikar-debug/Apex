@@ -8,7 +8,7 @@ const summary = z.object({
 export const tasks = {
   report: {
     prompt:
-      'Transcribe voice verbatim into transcript. Translate observations to the requested language. Draft an editable factual complaint. Identify distinct visible issues, unknowns, follow-up questions, advisory urgency with reasons and a jurisdiction suggestion. Never infer severity from votes.',
+      'For audio only, transcribe the spoken words verbatim into transcript. Otherwise transcript must be empty. In summary write a concise, courteous public maintenance request in the citizen’s voice. Incorporate the supplied description. Do not invent location, date, measurements, identity or cause. For unrelated or inconclusive input return an empty issues array and explain what is missing. Put the most likely issue first. Translate observations to the requested language. Draft an editable factual complaint. Identify distinct visible issues, unknowns, follow-up questions, advisory urgency with reasons and a jurisdiction suggestion. Never infer severity from votes.',
     schema: summary.extend({
       transcript: z.string(),
       issues: z.array(
@@ -20,7 +20,6 @@ export const tasks = {
       ),
       missing: z.array(z.string()),
       suggestedDepartment: z.enum([...departments, 'Unknown']),
-      humanReviewRequired: z.literal(true),
     }),
   },
   compare: {

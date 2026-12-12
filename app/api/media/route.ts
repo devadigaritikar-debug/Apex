@@ -43,7 +43,7 @@ export async function POST(req: Request) {
       !(file instanceof File) ||
       !file.size ||
       file.size > 12000000 ||
-      !/^(image\/(jpeg|png|webp)|video\/(mp4|webm)|audio\/(webm|mpeg|ogg|mp4))$/.test(
+      !/^(image\/(jpeg|png|webp)|video\/(mp4|webm)|audio\/(webm|mpeg|ogg|mp4|wav))$/.test(
         file.type,
       )
     )

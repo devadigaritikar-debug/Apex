@@ -102,7 +102,14 @@ export default function Services({
           })
           write(
             a
-              ? 'AI observations · ' + JSON.stringify(a, null, 2)
+              ? 'AI observations · ' +
+                  [
+                    a.summary,
+                    ...(a.actions || []).map((v, i) => i + 1 + '. ' + v),
+                    a.uncertainty,
+                  ]
+                    .filter(Boolean)
+                    .join('\n\n')
               : 'AI unavailable, using sample data. ' + steps,
           )
         }}
