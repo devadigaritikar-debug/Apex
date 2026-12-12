@@ -643,3 +643,129 @@ button:disabled {
     display: none;
   }
 }
+.explore {
+  position: absolute;
+  left: 20px;
+  top: 76px;
+  z-index: 3;
+}
+.feed {
+  top: 132px;
+}
+.poi-label {
+  font-size: 11px;
+  padding: 4px 7px;
+  min-height: 25px;
+  background: #fff;
+  color: #534393;
+  border: 1px solid #c7bae8;
+  box-shadow: 0 3px 9px #10293824;
+  white-space: nowrap;
+  z-index: 1;
+}
+.poi-label[hidden] {
+  display: none;
+}
+.poi-label.health {
+  color: #b62746;
+}
+.poi-label.bus {
+  background: #164f96;
+  color: white;
+}
+.trip {
+  position: absolute;
+  z-index: 5;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 94%;
+  padding: 8px 14px;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+}
+.trip button {
+  white-space: nowrap;
+  background: #fff;
+  color: #16435b;
+  margin-left: 12px;
+}
+.drill,
+.drill:hover {
+  background: #981b36;
+  color: white;
+}
+.vehicle {
+  border-radius: 13px;
+  background: #c91f42;
+  color: white;
+  border: 3px solid white;
+  font: bold 24px/36px sans-serif;
+  width: 40px;
+  text-align: center;
+  box-shadow: 0 0 0 10px #ee345839;
+  z-index: 4;
+}
+.progress {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 4px;
+  background: #ffb775;
+  animation: drive 20s linear forwards;
+}
+@keyframes drive {
+  from {
+    width: 0;
+  }
+  to {
+    width: 100%;
+  }
+}
+@media (max-width: 820px) {
+  .explore {
+    top: 110px;
+    left: 10px;
+    font-size: 12px;
+    min-height: 35px;
+  }
+  .feed {
+    top: 153px;
+  }
+  .trip {
+    font-size: 12px;
+  }
+}
+.local-trip {
+  margin-top: 16px;
+  width: 100%;
+  background: var(--panel);
+  color: var(--accent);
+  border: 1px solid var(--line);
+  justify-content: start;
+  text-align: left;
+  padding: 14px 20px;
+  gap: 14px;
+  border-radius: 16px;
+}
+.local-trip span {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.local-trip small {
+  font-weight: 450;
+}
+@media (max-width: 600px) {
+  .local-trip span {
+    display: grid;
+    gap: 4px;
+  }
+  .poi-label {
+    font-size: 10px;
+  }
+}

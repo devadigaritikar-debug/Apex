@@ -1,4 +1,5 @@
 'use client'
+import places from '../lib/places.json'
 import * as maplibregl from 'maplibre-gl'
 import { Map as GLMap, StyleSpecification } from 'maplibre-gl'
 import { MapboxOverlay } from '@deck.gl/mapbox'
@@ -131,6 +132,19 @@ function style(light: boolean): StyleSpecification {
       'fill-extrusion-vertical-gradient': true,
     },
   })
+  layers.push({
+    id: 'service-access',
+    type: 'line',
+    source: 'osm',
+    'source-layer': 'transportation',
+    filter: ['==', 'class', 'service'],
+    layout: { visibility: 'none' },
+    paint: {
+      'line-color': '#008c80',
+      'line-width': 4,
+      'line-dasharray': [2, 1],
+    },
+  })
   for (const source of ['transportation_name', 'place']) {
     const road = source === 'transportation_name'
     layers.push({
@@ -174,6 +188,7 @@ function style(light: boolean): StyleSpecification {
   }
 }
 type Props = {
+  alarm: boolean
   rows: Incident[]
   layers: string[]
   light: boolean
@@ -359,13 +374,103 @@ export default function MapView(p: Props) {
       pin.remove()
     }
   }, [marker])
+
+  const services = p.layers.includes('Service roads'),
+    landmarks = p.layers.includes('Places')
   useEffect(() => {
-    if (p.route.length)
-      map.current?.fitBounds(
-        new maplibregl.LngLatBounds(p.route[0], p.route.at(-1)!),
-        { padding: 70, maxZoom: 15 },
+    const m = map.current
+    if (!m) return
+    const update = () => {
+      if (m.getLayer('service-access'))
+        m.setLayoutProperty(
+          'service-access',
+          'visibility',
+          services ? 'visible' : 'none',
+        )
+    }
+    update()
+    m.on('style.load', update)
+    return () => {
+      m.off('style.load', update)
+    }
+  }, [services, p.light])
+  useEffect(() => {
+    const m = map.current
+    if (!m || !landmarks) return
+    const labels = places.map((place, i) => {
+      const el = document.createElement('button')
+      el.className =
+        'poi-label ' + ([3, 4].includes(i) ? 'health' : i ? '' : 'bus')
+      el.textContent =
+        ([3, 4].includes(i) ? '✚ ' : i ? '◆ ' : '▣ ') + place.name
+      el.onclick = (e) => {
+        e.stopPropagation()
+        m.flyTo({ center: [place.x, place.y], zoom: 17, pitch: 42 })
+      }
+      return new maplibregl.Marker({
+        element: el,
+        anchor: 'top',
+        subpixelPositioning: true,
+      })
+        .setLngLat([place.x, place.y])
+        .addTo(m)
+    })
+    const update = () =>
+      labels.forEach((pin, i) => {
+        pin.getElement().hidden =
+          m.getZoom() < 14.5 || (m.getZoom() < 15.8 && ![0, 1, 3].includes(i))
+      })
+    update()
+    m.on('zoom', update)
+    return () => {
+      m.off('zoom', update)
+      labels.forEach((pin) => pin.remove())
+    }
+  }, [landmarks])
+  useEffect(() => {
+    const m = map.current,
+      path = p.route
+    if (!m || path.length < 2) return
+    const bounds = new maplibregl.LngLatBounds()
+    path.forEach((c) => bounds.extend(c))
+    m.fitBounds(bounds, {
+      padding: { top: 105, bottom: 95, left: 45, right: 65 },
+      maxZoom: 17,
+      pitch: 20,
+      duration: 800,
+    })
+    if (!p.alarm) return
+    const el = document.createElement('div')
+    el.className = 'vehicle'
+    el.textContent = '✚'
+    const pin = new maplibregl.Marker({ element: el })
+      .setLngLat(path[0])
+      .addTo(m)
+    const lengths = [0]
+    for (let i = 1; i < path.length; i++)
+      lengths.push(
+        lengths[i - 1] +
+          Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]),
       )
-  }, [p.route])
+    const start = performance.now()
+    let frame = 0
+    function move(now: number) {
+      const fraction = Math.min(1, (now - start) / 20000),
+        d = fraction * lengths.at(-1)!
+      let i = 1
+      while (i < path.length - 1 && lengths[i] < d) i++
+      const t = (d - lengths[i - 1]) / (lengths[i] - lengths[i - 1] || 1),
+        a = path[i - 1],
+        b = path[i]
+      pin.setLngLat([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t])
+      if (fraction < 1) frame = requestAnimationFrame(move)
+    }
+    frame = requestAnimationFrame(move)
+    return () => {
+      cancelAnimationFrame(frame)
+      pin.remove()
+    }
+  }, [p.route, p.alarm])
   const traffic = p.layers.includes('Traffic'),
     terrain = p.layers.includes('Terrain')
   useEffect(() => {
@@ -492,7 +597,7 @@ export default function MapView(p: Props) {
           getPath: (x) => x,
           getWidth: 7,
           widthUnits: 'pixels',
-          getColor: [134, 119, 255],
+          getColor: p.alarm ? [222, 54, 73] : [82, 82, 224],
         }),
         on('3D columns') &&
           new ColumnLayer<Incident>({

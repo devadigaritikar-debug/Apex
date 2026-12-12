@@ -101,6 +101,14 @@ export default function Landing({
             </div>
           </div>
         </section>
+        <button className="local-trip" onClick={() => go('explore')}>
+          <MapPin size={19} />
+          <span>
+            <strong>Places & routes</strong>
+            <small>Bus stand, landmarks and ambulance demo</small>
+          </span>
+          <ArrowRight size={18} />
+        </button>
         <div className="quick">
           <form
             onSubmit={(e) => {

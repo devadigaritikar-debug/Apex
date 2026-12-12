@@ -45,3 +45,6 @@ Moodbidri highway centerlines in lib/town.ts were simplified from [OpenFreeMap](
 Use localhost or HTTPS for microphone and GPS access. The browser converts voice clips to mono MP3 before transcription. The microphone recorder stops after 30 seconds. Use browser dictation or attach audio if access is unavailable. Mobile browsers vary in supported codecs. Choosing a file or using the recorder in AI mode immediately sends selected input to Gemini. Choose manual mode first for local-only drafting. Confirming a report is always a separate step.
 
 See [HANDOFF.md](HANDOFF.md) for remaining engineering and acceptance work.
+
+## Places and routes
+Select Places & routes from Home. Compare the two Thousand Pillar Temple approaches, highlight mapped service roads, then try the 20-second local ambulance alert. Stop demo exits early. Demo only, no public alerts or dispatch. Coordinates and cached driving geometries from [OpenFreeMap](https://openfreemap.org/) and [OSRM](https://project-osrm.org/) use [OpenStreetMap contributors’ data](https://www.openstreetmap.org/copyright) under ODbL. Routes are planning examples with estimated durations and unverified access. A service road may be private.

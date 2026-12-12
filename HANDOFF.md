@@ -34,3 +34,6 @@ Priorities are repair comparison, voice road assistant, alternative routes, them
 
 ## Assistant and comparison update
 Read CivicLens-Guide.pdf for the demo script. app/Assistant.tsx uses Gemini transcription and browser speech output. Answers use keyword matching, supported town names and local records. Routes are illustrative paths scored by open reports within 160 m. No live routing or smoothness measurement. app/Compare.tsx uses latest Before and After images. The simulation uses SVG illustrations only when neither image is available for a sample. Server AI uses the latest images. Test physical microphones, fresh photo pairs and language variants on presentation hardware. Optional routing and alternate speech providers are not connected. No extra secrets are required.
+
+## Moodbidri mobility
+Home > Places & routes opens app/Explore.tsx. lib/places.json caches seven OpenFreeMap landmarks and OSRM drives from the bus stand. Temple and college include waypoint alternatives. Distances end at snapped roads. Shortest means shortest displayed. The service layer filters OSM service ways, including driveways. The local 20-second CHC animation and chime send nothing to traffic systems. Intercity chatbot scenarios remain illustrative. No navigation or emergency dispatch. Source credits in README.

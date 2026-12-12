@@ -1,6 +1,8 @@
 'use client'
 import './map.css'
 import './simple.css'
+import Explore from './Explore'
+import { town as localCenter } from '../lib/town'
 import Assistant from './Assistant'
 import { Moon, Sun } from 'lucide-react'
 import Landing from './Landing'
@@ -100,7 +102,7 @@ function Home({ lang, language }: { lang: Lang; language: (x: Lang) => void }) {
     [theme, setTheme] = useState('light'),
     [large, enlarge] = useState(false),
     [plain, simplify] = useState(false)
-  const [enabled, setLayers] = useState(['Incidents']),
+  const [enabled, setLayers] = useState(['Incidents', 'Places']),
     [focus, fly] = useState<Point>(town),
     [pin, setPin] = useState<Point>(),
     [route, setRoute] = useState<Point[]>([])
@@ -238,7 +240,64 @@ function Home({ lang, language }: { lang: Lang; language: (x: Lang) => void }) {
       centered.current = true
     }
   }, [rows, selected])
+  const [trip, title] = useState(''),
+    [alarm, alerting] = useState(false)
+  const finish = () => {
+    alerting(false)
+    title('')
+    setRoute([])
+  }
+  useEffect(() => {
+    if (!alarm) return
+    const timer = setTimeout(() => {
+      finish()
+      setLayers(['Incidents', 'Places'])
+      open('map')
+      fly([...town])
+      notify('Simulation complete')
+    }, 20000)
+    return () => clearTimeout(timer)
+  }, [alarm])
+  function showTrip(path: Point[], name: string, drill: boolean) {
+    go('closed')
+    title(path.length === 1 ? name : 'Bus stand → ' + name)
+    setLayers([
+      'Places',
+      ...(enabled.includes('Service roads') ? ['Service roads'] : []),
+    ])
+    if (path.length === 1) {
+      setRoute([])
+      fly(path[0])
+    } else setRoute(path)
+    alerting(drill)
+    if (drill)
+      try {
+        const ctx = new AudioContext()
+        for (const [i, f] of [523, 659, 784].entries()) {
+          const osc = ctx.createOscillator(),
+            gain = ctx.createGain(),
+            at = ctx.currentTime + i * 0.23
+          osc.frequency.value = f
+          gain.gain.setValueAtTime(0.06, at)
+          gain.gain.exponentialRampToValueAtTime(0.001, at + 0.21)
+          osc.connect(gain).connect(ctx.destination)
+          osc.start(at)
+          osc.stop(at + 0.22)
+        }
+        setTimeout(() => ctx.close(), 1100)
+      } catch {
+        notify('Sound unavailable · visual demo active')
+      }
+  }
   const go = (s: string) => {
+    if (trip) {
+      finish()
+      setLayers(['Incidents', 'Places'])
+    }
+    if (s === 'explore') {
+      fly([...localCenter])
+      setLayers((a) => Array.from(new Set([...a, 'Places'])))
+    }
     if (s !== panel) request.current?.abort()
     open(s)
     show(false)
@@ -249,7 +308,7 @@ function Home({ lang, language }: { lang: Lang; language: (x: Lang) => void }) {
       fly(town)
     }
     if (s === 'home') {
-      setLayers(['Incidents'])
+      setLayers(['Incidents', 'Places'])
       query('')
       filter(initial)
       setRoute([])
@@ -462,6 +521,7 @@ function Home({ lang, language }: { lang: Lang; language: (x: Lang) => void }) {
           />
         ) : (
           <MapView
+            alarm={alarm}
             selected={panel === 'detail' ? selected : undefined}
             picking={panel === 'report'}
             updated={updated}
@@ -491,62 +551,93 @@ function Home({ lang, language }: { lang: Lang; language: (x: Lang) => void }) {
         )}
         {['map', 'closed'].includes(panel) && (
           <div className="hud">
-            <div className="maptools">{tools}</div>
-
-            <div className="map-place glass">
-              <MapPin size={18} />
-              <select
-                aria-label="Explore area"
-                value={
-                  areas[
-                    centers.findIndex(
-                      (c) =>
-                        Math.hypot(c[0] - focus[0], c[1] - focus[1]) < 0.08,
-                    )
-                  ] || ''
-                }
-                onChange={(e) => {
-                  if (e.target.value) {
-                    fly(centers[areas.indexOf(e.target.value)])
-                    filter({ ...filters, area: '' })
-                    setRoute([])
-                  }
-                }}
+            {trip ? (
+              <div
+                className={'trip glass ' + (alarm ? 'drill' : '')}
+                role="status"
               >
-                <option disabled value="">
-                  Choose area
-                </option>
-                {areas.map((a) => (
-                  <option key={a}>{a}</option>
-                ))}
-              </select>
-            </div>
-            <button
-              className={
-                'traffic-switch glass ' +
-                (enabled.includes('Traffic') ? 'chosen' : '')
-              }
-              onClick={() => {
-                toggle('Traffic')
-                if (!enabled.includes('Traffic')) {
-                  setRoute([])
-                  fly([...town])
-                }
-              }}
-            >
-              <Activity size={17} />
-              Traffic
-            </button>
-            <div className="legend glass">
-              {['Urgent review', 'Pending', 'Verified', 'Unassessed'].map(
-                (s, i) => (
-                  <small key={s}>
-                    <i style={{ background: colors[i] }} />
-                    {s}
-                  </small>
-                ),
-              )}
-            </div>
+                <strong>
+                  {alarm ? 'SIMULATION · Ambulance approaching · ' : ''}
+                  {trip}
+                </strong>
+                <button onClick={() => go('explore')}>
+                  {alarm ? 'Stop demo' : 'Back to places'}
+                </button>
+                {alarm && <div className="progress" />}
+              </div>
+            ) : (
+              <>
+                <div className="maptools">{tools}</div>
+                <button
+                  className="explore primary"
+                  onClick={() => go('explore')}
+                >
+                  <MapPin size={17} />
+                  Places & routes
+                </button>
+              </>
+            )}
+
+            {!trip && (
+              <>
+                <div className="map-place glass">
+                  <MapPin size={18} />
+                  <select
+                    aria-label="Explore area"
+                    value={
+                      areas[
+                        centers.findIndex(
+                          (c) =>
+                            Math.hypot(c[0] - focus[0], c[1] - focus[1]) < 0.08,
+                        )
+                      ] || ''
+                    }
+                    onChange={(e) => {
+                      if (e.target.value) {
+                        fly(centers[areas.indexOf(e.target.value)])
+                        filter({ ...filters, area: '' })
+                        setRoute([])
+                      }
+                    }}
+                  >
+                    <option disabled value="">
+                      Choose area
+                    </option>
+                    {areas.map((a) => (
+                      <option key={a}>{a}</option>
+                    ))}
+                  </select>
+                </div>
+                <button
+                  className={
+                    'traffic-switch glass ' +
+                    (enabled.includes('Traffic') ? 'chosen' : '')
+                  }
+                  onClick={() => {
+                    toggle('Traffic')
+                    if (!enabled.includes('Traffic')) {
+                      setRoute([])
+                      fly([...town])
+                    }
+                  }}
+                >
+                  <Activity size={17} />
+                  Traffic
+                </button>
+              </>
+            )}
+            {!trip && (
+              <div className="legend glass">
+                {['Urgent review', 'Pending', 'Verified', 'Unassessed'].map(
+                  (s, i) => (
+                    <small key={s}>
+                      <i style={{ background: colors[i] }} />
+                      {s}
+                    </small>
+                  ),
+                )}
+              </div>
+            )}
             <button className="source glass" onClick={() => go('sources')}>
               <Info size={15} />
               {t('sample')} reports · Moodbidri 3D model
@@ -595,7 +686,9 @@ function Home({ lang, language }: { lang: Lang; language: (x: Lang) => void }) {
                       ? selected
                       : panel === 'sources'
                         ? 'Data & privacy'
-                        : t(panel)}
+                        : panel === 'explore'
+                          ? 'Places & routes'
+                          : t(panel)}
                   </h2>
                   <button
                     title="Close"
@@ -782,8 +875,19 @@ function Home({ lang, language }: { lang: Lang; language: (x: Lang) => void }) {
                     </small>
                   </>
                 )}
+                {panel === 'explore' && (
+                  <Explore
+                    rows={rows}
+                    show={showTrip}
+                    service={enabled.includes('Service roads')}
+                    toggle={() => toggle('Service roads')}
+                  />
+                )}
                 {panel === 'route' && (
                   <>
+                    <button className="primary" onClick={() => go('explore')}>
+                      Moodbidri places & ambulance demo
+                    </button>
                     <Pick
                       name="Origin"
                       list={areas}
@@ -929,7 +1033,7 @@ function Home({ lang, language }: { lang: Lang; language: (x: Lang) => void }) {
           </motion.aside>
         )}
       </div>
-      {['home', 'map', 'closed'].includes(panel) && (
+      {!trip && ['home', 'map', 'closed'].includes(panel) && (
         <Assistant
           rows={rows}
           lang={lang}

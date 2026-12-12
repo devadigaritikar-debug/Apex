@@ -202,7 +202,6 @@ export default function Detail({
               </button>
             </div>
           </details>
-
         </>
       )}
       <details className="card">

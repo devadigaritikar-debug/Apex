@@ -20,6 +20,8 @@ export type AI = (
 export type Notify = (s: string) => void
 export const layers = [
   'Incidents',
+  'Places',
+  'Service roads',
   'Road status',
   '3D columns',
   'Heatmap',
