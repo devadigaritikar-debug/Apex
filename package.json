@@ -5,12 +5,13 @@
     "dev": "next dev --webpack",
     "build": "next build --webpack",
     "start": "next start",
-    "prepare": "husky && prisma generate",
+    "prepare": "husky && prisma generate && node scripts/map.cjs",
     "lint": "eslint app lib",
     "typecheck": "tsc --noEmit",
-    "autocommit": "bash scripts/autocommit.sh",
+    "autocommit": "node scripts/auto.cjs",
     "seed": "tsx scripts/seed.ts",
-    "iot": "tsx scripts/iot.ts"
+    "iot": "tsx scripts/iot.ts",
+    "test": "node scripts/smoke.mjs"
   },
   "dependencies": {
     "@deck.gl/aggregation-layers": "^9.4.2",
@@ -43,5 +44,8 @@
     "tsx": "^4.23.15",
     "typescript": "^5.9.3",
     "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "prettier": "^3.10.2"
   }
 }

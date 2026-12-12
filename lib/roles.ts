@@ -1,1 +1,8 @@
-export const roles=['citizen','admin','officer','inspector','contractor','verifier']
+export const roles = [
+  'citizen',
+  'admin',
+  'officer',
+  'inspector',
+  'contractor',
+  'verifier',
+]
