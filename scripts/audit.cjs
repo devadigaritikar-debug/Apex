@@ -24,7 +24,7 @@ if (
     )
 )
   throw Error('Forbidden file in history')
-check(git('log', '--all', '-p', '--binary'))
+check(git('log', '--all', '-p', '--binary','--no-textconv'))
 for (const name of fs.readdirSync('.next/static', { recursive: true }))
   if (/\.(js|css|map)$/.test(name))
     check(fs.readFileSync('.next/static/' + name))
