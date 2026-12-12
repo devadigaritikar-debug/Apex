@@ -1,0 +1,50 @@
+@import "tailwindcss";
+:root{--bg:#081220;--panel:#101e30f7;--card:#182a40;--line:#ffffff1c;--ink:#f6f9ff;--sub:#acbdd1;--accent:#39e0c0;--radius:18px;--shadow:0 12px 40px #02071340;color-scheme:dark}
+.light{--bg:#f1f5f8;--panel:#fffffff5;--card:#eaf1f8;--line:#16345223;--ink:#102337;--sub:#4b6078;--accent:#007661;color-scheme:light}
+.contrast{--bg:black;--panel:black;--card:black;--line:white;--ink:white;--accent:yellow;--sub:white}
+body{margin:0;background:#081220;font:14px/1.5 'Inter Variable','Noto Sans Kannada','Noto Sans Devanagari',sans-serif}
+main{height:100dvh;color:var(--ink);background:var(--bg);overflow:hidden;display:flex;flex-direction:column}
+button,a,input,textarea,select{font:inherit}
+button,a{cursor:pointer;transition:background .18s,color .18s,transform .18s}
+button,.btn{display:inline-flex;align-items:center;gap:9px;justify-content:center;font-weight:550;border-radius:11px;padding:10px 13px;min-height:42px}
+button:hover,.active,.btn:hover{background:var(--card);color:var(--accent)}
+button:active{transform:scale(.97)}
+button:disabled{opacity:.5;cursor:wait}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+svg{flex-shrink:0}
+.primary,.primary:hover{background:#38e2c1;color:#042425;font-weight:720;padding-inline:18px;box-shadow:0 4px 18px #31e9ce18}
+.primary:hover{background:#71ffe0}
+header,nav,.row,.tools,.brand,.split,.badges{display:flex;gap:10px;align-items:center}
+header{z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:14px 24px;justify-content:space-between}
+.brand{font-size:1.45em;letter-spacing:-1px;font-weight:780}
+.brand img{width:36px}
+.brand span,b.accent,a{color:var(--accent)}
+nav{color:var(--sub);gap:4px}
+nav button{padding-inline:14px}
+nav .active,.chosen{background:#27e6c018;color:var(--accent)}
+.icon{padding:10px}
+.workspace{position:relative;flex:1;isolation:isolate}
+.glass,aside,.dialog{background:var(--panel);backdrop-filter:blur(20px);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}
+.stack{display:grid;gap:14px;align-content:start;grid-template-columns:minmax(0,1fr)}
+h1,h2,h3,strong{font-weight:670;line-height:1.22}
+h1{font-size:1.85em;letter-spacing:-1px}
+h2{font-size:1.42em;letter-spacing:-.55px}
+h3{font-size:1.08em}
+small,.sub,label{color:var(--sub);font-size:.89em}
+label{display:grid;gap:6px}
+input,textarea,select,.field{background:var(--card);border:1px solid var(--line);color:var(--ink);padding:11px 12px;width:100%;min-width:0;border-radius:11px}
+input[type=checkbox],input[type=range]{width:auto;accent-color:var(--accent)}
+textarea{min-height:94px;resize:vertical}
+.card{border-radius:14px;background:var(--card);padding:15px;border:1px solid var(--line);overflow-wrap:anywhere}
+.split{justify-content:space-between}
+.badges{flex-wrap:wrap;gap:6px}
+.tag{font-size:.72em;letter-spacing:.045em;text-transform:uppercase;padding:4px 8px;border-radius:6px;background:var(--card);color:var(--sub);font-weight:700}
+aside{position:absolute;inset:18px auto 18px 18px;width:min(410px,94%);padding:21px;overflow:auto;z-index:4;scrollbar-width:thin}
+aside.wide{width:min(610px,94%)}
+hr{border-color:var(--line)}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.toast{position:fixed;z-index:20;bottom:90px;left:50%;transform:translateX(-50%);padding:15px 20px;width:max-content;max-width:90%}
+.dialog{position:fixed;top:15%;left:50%;transform:translateX(-50%);width:min(460px,92%);padding:20px;z-index:15}
+@media(max-width:1020px){header{padding:12px}nav button{padding:9px}nav button svg{display:none}}
+@media(max-width:820px){nav{position:fixed;bottom:0;left:0;right:0;background:var(--bg);height:66px;justify-content:space-evenly;border-top:1px solid var(--line)}nav button{font-size:.77em;flex-direction:column;gap:4px}nav button svg{display:block}main{padding-bottom:66px}.brand{font-size:1.16em;gap:6px}.brand img{width:29px}.tools{gap:0}.tools .primary{font-size:.86em;padding:9px}.desktop{display:none!important}aside,aside.wide{inset:auto 0 0;width:100%;max-height:85%;border-radius:20px 20px 0 0;padding:16px}.picking{max-height:31%}header{gap:4px}.tools .icon{padding:6px}}
+@media print{header,.map,.hud,button,.toast{display:none!important}aside,aside.wide,main,.workspace{display:block;position:static;height:auto;max-height:none;width:100%;overflow:visible;color:black;background:white;--sub:black;--card:white;--ink:black;box-shadow:none}.card{break-inside:avoid}}
